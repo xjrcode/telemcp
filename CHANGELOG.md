@@ -5,6 +5,7 @@
 * `TELEMCP_ALLOWED_HOSTS`: extra `Host` headers the HTTP server accepts, comma separated, so it can run behind a reverse proxy on a public name. Without it a proxied request is refused with `403 Invalid Host header`. The server warns at start when it is set without a bearer token.
 * `--help` documents `TELEMCP_HTTP_HOST`.
 * The Docker image is published to Docker Hub as `xjrcode/telemcp` for linux/amd64 and linux/arm64.
+* Security updates: `hono` 4.13.23, `@hono/node-server` 2.1.11 and `cross-spawn` 7.1.2 (pulled in by the MCP SDK), and vitest 4.1.12 for development. `npm audit` reports no vulnerabilities.
 
 ## 0.1.2 (2026-10-23)
 
