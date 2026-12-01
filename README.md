@@ -94,7 +94,18 @@ telemcp speaks MCP over stdio by default: run `npx -y github:telemcp/telemcp`. F
 npx -y github:telemcp/telemcp serve --http --port 8788 --token choose-a-long-secret
 ```
 
-The endpoint is `http://127.0.0.1:8788/mcp`; send the token as `Authorization: Bearer choose-a-long-secret`. It only listens on 127.0.0.1.
+The endpoint is `http://127.0.0.1:8788/mcp`; send the token as `Authorization: Bearer choose-a-long-secret`. It listens on 127.0.0.1 unless `TELEMCP_HTTP_HOST` says otherwise (`0.0.0.0` in a container).
+
+#### Behind a reverse proxy
+
+To guard against DNS rebinding, the server only answers requests whose `Host` header is `127.0.0.1:PORT`, `localhost:PORT` or `[::1]:PORT`. A proxy that forwards a public name is refused with `403 Invalid Host header`. List the names it forwards in `TELEMCP_ALLOWED_HOSTS`, comma separated, exactly as they arrive in the `Host` header (a proxy on port 443 sends the bare name):
+
+```bash
+TELEMCP_HTTP_HOST=0.0.0.0 TELEMCP_ALLOWED_HOSTS=mcp.example.com TELEMCP_HTTP_TOKEN=choose-a-long-secret \
+  npx -y github:telemcp/telemcp serve --http
+```
+
+Always set a token when the server is reachable from outside: whoever can call it can read and send as your account.
 
 ### Docker
 

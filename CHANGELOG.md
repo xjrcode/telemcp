@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3 (2026-12-01)
+
+* `TELEMCP_ALLOWED_HOSTS`: extra `Host` headers the HTTP server accepts, comma separated, so it can run behind a reverse proxy on a public name. Without it a proxied request is refused with `403 Invalid Host header`. The server warns at start when it is set without a bearer token.
+* `--help` documents `TELEMCP_HTTP_HOST`.
+* The Docker image is published to Docker Hub as `xjrcode/telemcp` for linux/amd64 and linux/arm64.
+
 ## 0.1.2 (2026-10-23)
 
 Tool schemas now match the hosted API field for field. Breaking changes are marked.

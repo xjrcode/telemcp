@@ -10,7 +10,7 @@ import { guardStdout, log } from "./log.js";
 import { deleteSession, ensureHome, readSession, resolvePaths, saveSession } from "./paths.js";
 import type { ApiCreds, TelegramPort } from "./port.js";
 import { ask } from "./prompt.js";
-import { serveHttp, serveStdio } from "./server.js";
+import { parseAllowedHosts, serveHttp, serveStdio } from "./server.js";
 import { TeleService } from "./service.js";
 import { VERSION } from "./version.js";
 
@@ -32,6 +32,8 @@ Environment:
   TELEMCP_BOT_TOKEN                    run as a bot (token from @BotFather)
   TELEMCP_HOME                         data directory (default ~/.telemcp)
   TELEMCP_HTTP_TOKEN                   bearer token for --http (same as --token)
+  TELEMCP_HTTP_HOST                    address --http listens on (default 127.0.0.1; 0.0.0.0 in Docker)
+  TELEMCP_ALLOWED_HOSTS                extra Host headers --http accepts, comma separated (e.g. mcp.example.com behind a proxy)
   TELEMCP_LOG_LEVEL                    debug | info | warn | error (default info), always on stderr
 `;
 
@@ -186,7 +188,9 @@ async function cmdServe(f: Flags): Promise<void> {
     const port = Number(flag(f, "port") ?? process.env.TELEMCP_HTTP_PORT ?? 8788);
     if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new Error("--port must be a port number");
     const token = flag(f, "token") ?? process.env.TELEMCP_HTTP_TOKEN;
-    await serveHttp(service, { port, token, host: process.env.TELEMCP_HTTP_HOST || "127.0.0.1" });
+    const allowedHosts = parseAllowedHosts(process.env.TELEMCP_ALLOWED_HOSTS);
+    if (allowedHosts.length > 0 && !token) log.warn("TELEMCP_ALLOWED_HOSTS is set but there is no bearer token: anyone who reaches those hosts can use this account");
+    await serveHttp(service, { port, token, host: process.env.TELEMCP_HTTP_HOST || "127.0.0.1", allowedHosts });
   } else {
     await serveStdio(service);
   }

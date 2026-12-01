@@ -10,7 +10,7 @@ Include what you found, how to reproduce it, and the telemcp version (`telemcp -
 
 * The Telegram session in `~/.telemcp/session` gives full access to your account. telemcp creates it, `config.json` and the database readable only by your user (mode 600). Never commit, share or paste these files.
 * telemcp connects only to Telegram. It has no telemetry, update checks or other network calls.
-* The HTTP mode listens on 127.0.0.1 only, rejects requests whose Host header is not local, and can require a bearer token (`--token`).
+* The HTTP mode listens on 127.0.0.1 by default (`TELEMCP_HTTP_HOST` changes it), rejects requests whose Host header is not local unless it is listed in `TELEMCP_ALLOWED_HOSTS`, and can require a bearer token (`--token`). Set a token whenever it is reachable from outside the machine.
 * Your api_id and api_hash are your own; telemcp ships no shared credentials.
 
 If you think your session leaked, end it in Telegram under Settings, Devices, then run `telemcp login` again.

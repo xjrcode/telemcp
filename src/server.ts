@@ -46,11 +46,31 @@ function send(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
 }
 
-/** Streamable HTTP on 127.0.0.1 only, path /mcp, optional bearer token. */
-export async function serveHttp(service: TeleService, opts: { port: number; host?: string; token?: string }): Promise<void> {
+/** Splits TELEMCP_ALLOWED_HOSTS ("a.example.com, b.example.com:8443") into Host header values. */
+export function parseAllowedHosts(value: string | undefined): string[] {
+  return (value ?? "")
+    .split(",")
+    .map((h) => h.trim().toLowerCase())
+    .filter((h) => h.length > 0);
+}
+
+/**
+ * Host header values the server answers to: the local ones for its port, plus any extra.
+ * The SDK compares the whole Host header, so a proxy on 443 sends the bare name and that is what to list.
+ */
+export function allowedHostsFor(port: number, extra: string[] = []): string[] {
+  const local = [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`];
+  return [...new Set([...local, ...extra])];
+}
+
+/** Streamable HTTP on path /mcp, optional bearer token. Answers only to local Host headers unless more are allowed. */
+export async function serveHttp(
+  service: TeleService,
+  opts: { port: number; host?: string; token?: string; allowedHosts?: string[] },
+): Promise<void> {
   const host = opts.host ?? "127.0.0.1";
   const sessions = new Map<string, StreamableHTTPServerTransport>();
-  const allowedHosts = [`127.0.0.1:${opts.port}`, `localhost:${opts.port}`, `[::1]:${opts.port}`];
+  const allowedHosts = allowedHostsFor(opts.port, opts.allowedHosts);
 
   const http = createServer(async (req, res) => {
     try {
