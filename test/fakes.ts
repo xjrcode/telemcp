@@ -36,6 +36,8 @@ export class FakePort implements TelegramPort {
   typing: string[] = [];
   read: string[] = [];
   history = new Map<string, MessageInfo[]>();
+  /** Ids in `history` that stand for service messages (calls, pins): returned by Telegram, not stored. */
+  serviceIds = new Set<number>();
   usernames = new Map<string, ChatInfo>();
   contacts = new Map<string, ChatInfo>();
   dialogs: (ChatInfo & { unreadCount: number })[] = [];
@@ -75,7 +77,11 @@ export class FakePort implements TelegramPort {
   async getHistory(chat: ChatInfo, opts: { limit: number; offsetId?: number }): Promise<FetchResult> {
     this.maybeFail("getHistory");
     const all = (this.history.get(chat.id) ?? []).filter((m) => !opts.offsetId || m.id < opts.offsetId).sort((a, b) => b.id - a.id);
-    return { messages: all.slice(0, opts.limit), chats: [chat], users: [] };
+    const batch = all.slice(0, opts.limit);
+    // Like GramPort: service messages count as returned by Telegram but are not handed on.
+    const messages = batch.filter((m) => !this.serviceIds.has(m.id));
+    const oldestId = batch.length ? Math.min(...batch.map((m) => m.id)) : undefined;
+    return { messages, chats: [chat], users: [], scanned: { count: batch.length, oldestId } };
   }
   async searchGlobal(q: string, limit: number): Promise<FetchResult> {
     this.maybeFail("searchGlobal");

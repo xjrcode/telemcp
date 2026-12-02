@@ -8,13 +8,13 @@
     "url": "https://github.com/telemcp/telemcp",
     "source": "github"
   },
-  "version": "0.1.5",
+  "version": "0.1.6",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "telemcp",
-      "version": "0.1.5",
+      "version": "0.1.6",
       "transport": { "type": "stdio" },
       "environmentVariables": [
         {
@@ -44,7 +44,7 @@
     },
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/telemcp/telemcp:0.1.5",
+      "identifier": "ghcr.io/telemcp/telemcp:0.1.6",
       "transport": { "type": "stdio" },
       "environmentVariables": [
         {

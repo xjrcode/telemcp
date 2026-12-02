@@ -13,6 +13,12 @@ export interface FetchResult {
   messages: MessageInfo[];
   chats: ChatInfo[];
   users: UserInfo[];
+  /**
+   * What Telegram actually returned, before telemcp dropped service messages (calls, pins, joins) and
+   * empty slots. `messages` can be shorter than a full batch while history goes on, so paging must go
+   * by these: `count` raw items, `oldestId` the lowest id among them.
+   */
+  scanned?: { count: number; oldestId?: number };
 }
 
 export interface DialogResult {

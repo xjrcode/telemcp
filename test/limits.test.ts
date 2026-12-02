@@ -174,7 +174,8 @@ describe("request pacing and FLOOD_WAIT on reads", () => {
     port.nextError = rpcError("FLOOD_WAIT_12");
     const r = await read(service);
     expect(r.messages).toHaveLength(2);
-    expect(historyCalls(port)).toBe(2);
+    // the refused call, its retry, then the empty batch that confirms the history is over
+    expect(historyCalls(port)).toBe(3);
     expect(clock.slept.some((ms) => ms >= 12_000)).toBe(true);
   });
 
@@ -191,7 +192,7 @@ describe("request pacing and FLOOD_WAIT on reads", () => {
     expect(historyCalls(port)).toBe(1);
     clock.t += 121_000;
     await expect(read(service)).resolves.toMatchObject({ messages: expect.any(Array) });
-    expect(historyCalls(port)).toBe(2);
+    expect(historyCalls(port)).toBe(3); // the batch and the empty one that confirms the end
   });
 
   it("with flood_wait_max_sleep_seconds 0 it never sleeps through a FLOOD_WAIT", async () => {

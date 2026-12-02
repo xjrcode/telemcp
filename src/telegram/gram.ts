@@ -136,10 +136,12 @@ function collect(res: { messages?: Api.TypeMessage[]; chats?: Api.TypeChat[]; us
   const names = new Map<string, string>();
   for (const u of users) names.set(u.id, fullName(u.firstName, u.lastName) || (u.username ? "@" + u.username : u.id));
   for (const c of chats) if (!names.has(c.id)) names.set(c.id, c.title);
-  const messages = (res.messages ?? [])
+  const raw = res.messages ?? [];
+  const messages = raw
     .map((m) => (m instanceof Api.Message ? messageToInfo(m, names) : undefined))
     .filter((m): m is MessageInfo => !!m);
-  return { messages, chats, users };
+  const ids = raw.map((m) => m.id).filter((id) => typeof id === "number" && id > 0);
+  return { messages, chats, users, scanned: { count: raw.length, oldestId: ids.length ? Math.min(...ids) : undefined } };
 }
 
 class GramPort implements TelegramPort {

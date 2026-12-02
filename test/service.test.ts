@@ -377,6 +377,26 @@ describe("list_messages pages through Telegram history", () => {
     expect(ids).toEqual(Array.from({ length: 150 }, (_, i) => 300 - i * 2));
   });
 
+  it("keeps paging when service messages make a batch come back short (a call in a private chat)", async () => {
+    const { service, store, port } = await connected();
+    store.upsertChat(alice);
+    port.history.set(alice.id, history(400, (id) => id % 3 === 0));
+    for (const id of [350, 250, 150, 50]) port.serviceIds.add(id); // one call log per batch of 100
+    const all = await pageAll(service, { chat_id: alice.id, limit: 100 });
+    expect(all.ids).toHaveLength(396);
+    const out = await pageAll(service, { chat_id: alice.id, direction: "outbound", limit: 100 });
+    expect(out.ids).toEqual(Array.from({ length: 133 }, (_, i) => 399 - i * 3).filter((id) => ![350, 250, 150, 50].includes(id)));
+  });
+
+  it("goes past a batch made only of service messages", async () => {
+    const { service, store, port } = await connected();
+    store.upsertChat(alice);
+    port.history.set(alice.id, history(300, () => true));
+    for (let id = 101; id <= 200; id++) port.serviceIds.add(id);
+    const { ids } = await pageAll(service, { chat_id: alice.id, direction: "outbound", limit: 50 });
+    expect(ids).toEqual([...Array.from({ length: 100 }, (_, i) => 300 - i), ...Array.from({ length: 100 }, (_, i) => 100 - i)]);
+  });
+
   it("ends with a null cursor when the history ends", async () => {
     const { service, store, port } = await connected();
     store.upsertChat(alice);

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.6 (2026-12-02)
+
+* `list_messages` with a `chat_id` stopped paging (`next_cursor: null`) as soon as a batch from Telegram held a service message, such as a call or a pinned message: telemcp does not store those, the batch looked short and was taken for the end of the history. The history now ends only when Telegram returns an empty batch, and paging moves past batches made only of service messages.
+
 ## 0.1.5 (2026-12-02)
 
 * New limit `request_delay_seconds` (default 0.5 to 1.5): a pause between any two requests to Telegram, reads and sends alike. Concurrent tool calls are spaced too.

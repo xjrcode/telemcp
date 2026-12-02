@@ -777,8 +777,13 @@ export class TeleService {
       const r = await this.tg(() => port.getHistory(chat, { limit: HISTORY_BATCH, offsetId }));
       const got = this.ingest(r).filter((m) => m.chatId === chat.id);
       for (const m of got) if (!floor || m.id < floor.id) floor = m;
-      if (got.length < HISTORY_BATCH) ended = true;
-      if (floor) offsetId = floor.id;
+      // Only an empty batch proves the history is over. A short one does not: telemcp drops service
+      // messages (calls, pins) from what Telegram returned, and Telegram may return fewer than asked.
+      const count = r.scanned?.count ?? r.messages.length;
+      const oldest = r.scanned?.oldestId ?? floor?.id;
+      if (count === 0) ended = true;
+      else if (oldest !== undefined && (offsetId === undefined || oldest < offsetId)) offsetId = oldest;
+      else ended = true; // no older message to continue from: stop instead of asking for the same batch again
       const rows = this.store.listMessages({ limit: limit + 1, chatId: chat.id, direction, before });
       page = ended || !floor ? rows : rows.filter((m) => m.id >= floor!.id);
       if (ended || page.length > limit) break;
