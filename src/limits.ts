@@ -63,6 +63,39 @@ export class SendGuard {
     private clock: Clock = realClock,
   ) {}
 
+  private lastRequestAt = 0;
+  private requests: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Waits for the next slot to call Telegram: first any FLOOD_WAIT still running, then the
+   * request_delay_seconds gap since the previous request. Callers are served one at a time, so
+   * concurrent tool calls are spaced too. A wait longer than flood_wait_max_sleep_seconds is not
+   * slept: it is refused with rate_limited and retry_after_s, and nothing reaches Telegram.
+   */
+  pace(): Promise<void> {
+    const turn = this.requests.then(async () => {
+      const l = this.limits();
+      const u = this.usage();
+      if (u.floodUntil) {
+        const wait = u.floodUntil - this.clock.now();
+        if (wait > l.flood_wait_max_sleep_seconds * 1000) {
+          throw new ToolError(
+            "rate_limited",
+            `Telegram asked us to wait (${u.floodReason || "FLOOD_WAIT"}). No request goes to Telegram until ${new Date(u.floodUntil).toISOString()}.`,
+            wait / 1000,
+          );
+        }
+        if (wait > 0) await this.clock.sleep(wait);
+      }
+      const gap = this.jitter(l.request_delay_seconds);
+      const wait = this.lastRequestAt + gap - this.clock.now();
+      if (this.lastRequestAt && wait > 0) await this.clock.sleep(wait);
+      this.lastRequestAt = this.clock.now();
+    });
+    this.requests = turn.catch(() => undefined);
+    return turn;
+  }
+
   private jitter(range: { min: number; max: number }): number {
     return (range.min + (range.max - range.min) * this.clock.random()) * 1000;
   }
@@ -199,7 +232,7 @@ export class SendGuard {
         }
         return new ToolError(
           "rate_limited",
-          `Telegram returned ${c.raw}: wait ${c.seconds} seconds. telemcp does not retry inside the wait; sends are paused until then.`,
+          `Telegram returned ${c.raw}: wait ${c.seconds} seconds. No request goes to Telegram until then, and sends are refused until it ends.`,
           c.seconds,
         );
       }

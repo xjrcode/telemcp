@@ -141,3 +141,79 @@ describe("Telegram errors", () => {
     expect(classifyTelegramError(rpcError("SOMETHING_ELSE")).kind).toBe("other");
   });
 });
+
+describe("request pacing and FLOOD_WAIT on reads", () => {
+  function setup(config: NonNullable<Parameters<typeof makeService>[0]>["config"] = {}) {
+    return connected({ config }).then((ctx) => {
+      ctx.store.upsertChat(alice);
+      ctx.port.history.set(alice.id, [msg(alice, 1, "hi"), msg(alice, 2, "there", true)]);
+      return ctx;
+    });
+  }
+  const read = (service: any) => service.listMessages({ chat_id: alice.id, limit: 10 });
+  const historyCalls = (port: any) => port.calls.filter((c: string) => c === "getHistory").length;
+
+  it("spaces consecutive requests by request_delay_seconds", async () => {
+    const { service, clock } = await setup({ request_delay_seconds: { min: 2, max: 2 } });
+    await read(service);
+    const t = clock.t;
+    await read(service);
+    expect(clock.t - t).toBeGreaterThanOrEqual(2000);
+    expect(clock.slept).toContain(2000);
+  });
+
+  it("spaces concurrent tool calls too", async () => {
+    const { service, clock } = await setup({ request_delay_seconds: { min: 3, max: 3 } });
+    const t = clock.t;
+    await Promise.all([read(service), read(service), read(service)]);
+    expect(clock.t - t).toBeGreaterThanOrEqual(6000);
+  });
+
+  it("waits out a short FLOOD_WAIT and retries once", async () => {
+    const { service, port, clock } = await setup();
+    port.nextError = rpcError("FLOOD_WAIT_12");
+    const r = await read(service);
+    expect(r.messages).toHaveLength(2);
+    expect(historyCalls(port)).toBe(2);
+    expect(clock.slept.some((ms) => ms >= 12_000)).toBe(true);
+  });
+
+  it("returns a long FLOOD_WAIT and sends nothing to Telegram until it ends", async () => {
+    const { service, port, clock } = await setup({ flood_wait_max_sleep_seconds: 30 });
+    port.nextError = rpcError("FLOOD_WAIT_120");
+    const e = await refusal(read(service));
+    expect(e.code).toBe("rate_limited");
+    expect(e.toJSON().retry_after_s).toBe(120);
+    expect(historyCalls(port)).toBe(1);
+    const again = await refusal(read(service));
+    expect(again.code).toBe("rate_limited");
+    expect(again.retryAfterS).toBeGreaterThan(100);
+    expect(historyCalls(port)).toBe(1);
+    clock.t += 121_000;
+    await expect(read(service)).resolves.toMatchObject({ messages: expect.any(Array) });
+    expect(historyCalls(port)).toBe(2);
+  });
+
+  it("with flood_wait_max_sleep_seconds 0 it never sleeps through a FLOOD_WAIT", async () => {
+    const { service, port } = await setup({ flood_wait_max_sleep_seconds: 0 });
+    port.nextError = rpcError("FLOOD_WAIT_5");
+    expect((await refusal(read(service))).toJSON().retry_after_s).toBe(5);
+    expect(historyCalls(port)).toBe(1);
+  });
+
+  it("retries only once: a second FLOOD_WAIT is returned", async () => {
+    const { service, port } = await setup();
+    const real = port.getHistory.bind(port);
+    let fails = 2;
+    port.getHistory = async (...args: Parameters<typeof real>) => {
+      if (fails-- > 0) {
+        port.calls.push("getHistory");
+        throw rpcError("FLOOD_WAIT_3");
+      }
+      return real(...args);
+    };
+    const e = await refusal(read(service));
+    expect(e.code).toBe("rate_limited");
+    expect(historyCalls(port)).toBe(2);
+  });
+});

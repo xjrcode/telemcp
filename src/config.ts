@@ -12,6 +12,13 @@ export interface Limits {
   send_delay_seconds: { min: number; max: number };
   /** Show "typing" before a user account sends text, for a time proportional to its length. */
   typing_indicator: boolean;
+  /** Gap between any two requests to Telegram (reads and sends), drawn at random between min and max seconds. */
+  request_delay_seconds: { min: number; max: number };
+  /**
+   * A FLOOD_WAIT up to this many seconds is waited out and the read retried once. A longer one is
+   * returned as rate_limited with retry_after_s. Either way no request goes to Telegram before it ends.
+   */
+  flood_wait_max_sleep_seconds: number;
 }
 
 export interface Config {
@@ -30,6 +37,8 @@ export const DEFAULT_LIMITS: Limits = {
   new_contact_delay_seconds: { min: 45, max: 120 },
   send_delay_seconds: { min: 1, max: 3 },
   typing_indicator: true,
+  request_delay_seconds: { min: 0.5, max: 1.5 },
+  flood_wait_max_sleep_seconds: 30,
 };
 
 function num(v: unknown, fallback: number, min = 0): number {
@@ -53,6 +62,8 @@ export function normalizeLimits(raw: unknown): Limits {
     new_contact_delay_seconds: range(o.new_contact_delay_seconds, DEFAULT_LIMITS.new_contact_delay_seconds),
     send_delay_seconds: range(o.send_delay_seconds, DEFAULT_LIMITS.send_delay_seconds),
     typing_indicator: typeof o.typing_indicator === "boolean" ? o.typing_indicator : DEFAULT_LIMITS.typing_indicator,
+    request_delay_seconds: range(o.request_delay_seconds, DEFAULT_LIMITS.request_delay_seconds),
+    flood_wait_max_sleep_seconds: num(o.flood_wait_max_sleep_seconds, DEFAULT_LIMITS.flood_wait_max_sleep_seconds),
   };
 }
 

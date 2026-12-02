@@ -244,6 +244,8 @@ async function cmdLimits(): Promise<void> {
   say(`  new_contact_delay_seconds  ${l.new_contact_delay_seconds.min} to ${l.new_contact_delay_seconds.max} seconds between new contacts`);
   say(`  send_delay_seconds         ${l.send_delay_seconds.min} to ${l.send_delay_seconds.max} seconds between any two sends`);
   say(`  typing_indicator           ${l.typing_indicator}`);
+  say(`  request_delay_seconds      ${l.request_delay_seconds.min} to ${l.request_delay_seconds.max} seconds between any two requests to Telegram`);
+  say(`  flood_wait_max_sleep_seconds ${l.flood_wait_max_sleep_seconds} (a shorter FLOOD_WAIT on a read is waited out and retried once)`);
   const store = new Store(paths.db);
   const u = new SendGuard(store, () => l).usage();
   say(`Today (${u.day}): ${u.sends}/${u.sendsCap} messages, ${u.newContacts}/${u.newContactsCap} new contacts.`);

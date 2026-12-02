@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5 (2026-12-02)
+
+* New limit `request_delay_seconds` (default 0.5 to 1.5): a pause between any two requests to Telegram, reads and sends alike. Concurrent tool calls are spaced too.
+* FLOOD_WAIT is respected on every request, not only on sends: while one is running nothing is sent to Telegram. A read waits out a FLOOD_WAIT of up to `flood_wait_max_sleep_seconds` (default 30) and retries once; a longer one is returned as `rate_limited` with `retry_after_s`. Sends keep refusing until the wait ends and are never retried.
+* `telemcp limits` prints the two new settings.
+
 ## 0.1.4 (2026-12-02)
 
 * `list_messages` with a `chat_id` now pages through the whole Telegram history. It used to read one page worth of messages from Telegram and to stop handing back `next_cursor` as soon as the local store ran short, so with `direction` set it returned only the few matching messages among the latest ones. It now reads up to 5 batches of 100 messages per call to fill the page, and while older history remains it always returns a `next_cursor`, even when a page comes back short or empty.

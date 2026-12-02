@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { apiCredentials, type Config, ensureConfigFile, loadConfig, normalizeLimits } from "./config.js";
 import type { Store } from "./db.js";
-import { LOGIN_HINT, ToolError } from "./errors.js";
+import { classifyTelegramError, LOGIN_HINT, ToolError } from "./errors.js";
 import { authError, type Clock, realClock, SendGuard, typingMs } from "./limits.js";
 import { log } from "./log.js";
 import { deleteSession, type Paths, readSession, saveSession } from "./paths.js";
@@ -247,11 +247,25 @@ export class TeleService {
   }
 
   /** Runs a Telegram call and maps its errors onto contract errors. */
+  /**
+   * Runs one read against Telegram: waits its turn (request gap, any FLOOD_WAIT still running), then
+   * calls. A FLOOD_WAIT short enough to wait out (flood_wait_max_sleep_seconds) is retried once, after
+   * the wait; a longer one, or a second one, is returned as rate_limited.
+   */
   private async tg<T>(fn: () => Promise<T>): Promise<T> {
-    try {
-      return await fn();
-    } catch (err) {
-      throw this.guard.handleError(err, { bot: this.mode === "bot" });
+    for (let attempt = 0; ; attempt++) {
+      await this.guard.pace();
+      try {
+        return await fn();
+      } catch (err) {
+        const te = this.guard.handleError(err, { bot: this.mode === "bot" });
+        const c = err instanceof ToolError ? undefined : classifyTelegramError(err);
+        if (attempt === 0 && c?.kind === "flood_wait" && c.seconds <= this.config().limits.flood_wait_max_sleep_seconds) {
+          log.warn(`Telegram returned ${c.raw}: waiting ${c.seconds} seconds, then retrying once`);
+          continue;
+        }
+        throw te;
+      }
     }
   }
 
@@ -660,6 +674,7 @@ export class TeleService {
     const newContact = await this.isNewContact(chat);
     const limits = this.config().limits;
     const sent = await this.guard.run({ chatId: chat.id, kind: file ? "media" : "text", newContact }, async () => {
+      await this.guard.pace();
       if (port.mode === "user" && limits.typing_indicator && !file && text) {
         await port.setTyping(chat).catch(() => undefined);
         await this.clock.sleep(typingMs(text));

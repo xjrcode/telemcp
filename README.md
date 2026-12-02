@@ -185,7 +185,9 @@ The limits live in `~/.telemcp/config.json`. Edit the file and the running serve
     "daily_new_contact_cap": 20,
     "new_contact_delay_seconds": { "min": 45, "max": 120 },
     "send_delay_seconds": { "min": 1, "max": 3 },
-    "typing_indicator": true
+    "typing_indicator": true,
+    "request_delay_seconds": { "min": 0.5, "max": 1.5 },
+    "flood_wait_max_sleep_seconds": 30
   }
 }
 ```
@@ -195,10 +197,12 @@ The limits live in `~/.telemcp/config.json`. Edit the file and the running serve
 * **new_contact_delay_seconds**: after a message to a new contact, the next new contact has to wait a random time in this range.
 * **send_delay_seconds**: a short random pause between any two sends.
 * **typing_indicator**: a user account shows "typing" for a moment, longer for longer texts, before it sends.
+* **request_delay_seconds**: a random pause between any two requests to Telegram, reads and sends alike. Requests from concurrent tool calls wait their turn. Raise it if Telegram keeps answering FLOOD_WAIT.
+* **flood_wait_max_sleep_seconds**: how long a read may wait out a FLOOD_WAIT. A shorter wait is slept and the read retried once; a longer one is returned as `rate_limited`. `0` never waits.
 
 How telemcp reacts to Telegram:
 
-* **FLOOD_WAIT**: telemcp never retries inside the wait. It returns `rate_limited` with the number of seconds Telegram asked for, and pauses all sends until that time has passed.
+* **FLOOD_WAIT**: telemcp never sends a request to Telegram before the wait has passed, whichever call triggered it. A read whose wait is up to `flood_wait_max_sleep_seconds` sleeps through it and retries once; a longer wait, a second FLOOD_WAIT or any send returns `rate_limited` with the seconds left in `retry_after_s`. Sends are never retried.
 * **PEER_FLOOD**: Telegram is limiting messages to people who have not talked to you. telemcp stops new contact sends until local midnight and says why. Messages to existing chats keep working.
 * **Session ended or account deactivated** (`AUTH_KEY_UNREGISTERED`, `SESSION_REVOKED`, `USER_DEACTIVATED`, `USER_DEACTIVATED_BAN`): telemcp stops, remembers it, and tells you to check the account and run `telemcp login`.
 
