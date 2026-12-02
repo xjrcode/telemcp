@@ -318,3 +318,69 @@ describe("account tools", () => {
     expect(service.usage()).toMatchObject({ accounts_connected: 1 });
   });
 });
+
+describe("list_messages pages through Telegram history", () => {
+  /** Follows next_cursor until it runs out; returns the ids in order and the number of pages. */
+  async function pageAll(service: any, args: Record<string, unknown>) {
+    const ids: number[] = [];
+    let before: string | undefined;
+    let pages = 0;
+    for (; pages < 500; ) {
+      const r = await service.listMessages({ ...args, before });
+      pages++;
+      ids.push(...r.messages.map((m: any) => Number(String(m.id).split(":").pop())));
+      if (!r.next_cursor) break;
+      before = r.next_cursor;
+    }
+    return { ids, pages };
+  }
+
+  function history(n: number, outgoing: (id: number) => boolean) {
+    return Array.from({ length: n }, (_, i) => msg(alice, i + 1, `m${i + 1}`, outgoing(i + 1)));
+  }
+
+  it("reaches every outbound message, newest first, without duplicates", async () => {
+    const { service, store, port } = await connected();
+    store.upsertChat(alice);
+    port.history.set(alice.id, history(300, (id) => id % 3 === 0));
+    const { ids } = await pageAll(service, { chat_id: alice.id, direction: "outbound", limit: 20 });
+    expect(ids).toEqual(Array.from({ length: 100 }, (_, i) => 300 - i * 3));
+  });
+
+  it("reaches the whole history of a chat it has never seen", async () => {
+    const { service, store, port } = await connected();
+    store.upsertChat(alice);
+    port.history.set(alice.id, history(300, () => false));
+    const { ids } = await pageAll(service, { chat_id: alice.id, limit: 50 });
+    expect(ids).toEqual(Array.from({ length: 300 }, (_, i) => 300 - i));
+  });
+
+  it("keeps handing back a cursor when a page comes back short but older history remains", async () => {
+    const { service, store, port } = await connected();
+    store.upsertChat(alice);
+    port.history.set(alice.id, history(3000, (id) => id === 2 || id === 2999));
+    const first = await service.listMessages({ chat_id: alice.id, direction: "outbound", limit: 10 });
+    expect(first.messages.map((m) => m.text)).toEqual(["m2999"]);
+    expect(first.next_cursor).not.toBeNull();
+    expect(port.calls.filter((c) => c === "getHistory")).toHaveLength(5);
+    const { ids } = await pageAll(service, { chat_id: alice.id, direction: "outbound", limit: 10 });
+    expect(ids).toEqual([2999, 2]);
+  });
+
+  it("does not skip a gap between recent messages and old ones already stored", async () => {
+    const { service, store, port } = await connected();
+    store.upsertChat(alice);
+    const all = history(300, (id) => id % 2 === 0);
+    port.history.set(alice.id, all);
+    for (const m of all.slice(0, 20)) store.insertMessage(m); // ids 1..20 stored long ago
+    const { ids } = await pageAll(service, { chat_id: alice.id, direction: "outbound", limit: 30 });
+    expect(ids).toEqual(Array.from({ length: 150 }, (_, i) => 300 - i * 2));
+  });
+
+  it("ends with a null cursor when the history ends", async () => {
+    const { service, store, port } = await connected();
+    store.upsertChat(alice);
+    port.history.set(alice.id, history(5, () => true));
+    expect(await service.listMessages({ chat_id: alice.id, limit: 10 })).toMatchObject({ next_cursor: null });
+  });
+});

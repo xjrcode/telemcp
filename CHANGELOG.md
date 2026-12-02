@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4 (2026-12-02)
+
+* `list_messages` with a `chat_id` now pages through the whole Telegram history. It used to read one page worth of messages from Telegram and to stop handing back `next_cursor` as soon as the local store ran short, so with `direction` set it returned only the few matching messages among the latest ones. It now reads up to 5 batches of 100 messages per call to fill the page, and while older history remains it always returns a `next_cursor`, even when a page comes back short or empty.
+
 ## 0.1.3 (2026-12-01)
 
 * `TELEMCP_ALLOWED_HOSTS`: extra `Host` headers the HTTP server accepts, comma separated, so it can run behind a reverse proxy on a public name. Without it a proxied request is refused with `403 Invalid Host header`. The server warns at start when it is set without a bearer token.

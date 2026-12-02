@@ -21,6 +21,11 @@ import {
   type WireMessage,
 } from "./wire.js";
 
+/** Messages per messages.getHistory call (Telegram's maximum). */
+const HISTORY_BATCH = 100;
+/** History calls one list_messages page may make to fill a filtered page before it hands back a cursor. */
+const HISTORY_BATCHES_PER_PAGE = 5;
+
 export interface Recipient {
   telegram_user_id?: string;
   telegram_username?: string;
@@ -704,27 +709,72 @@ export class TeleService {
     const chat = await this.chatFilter(input.chat_id);
     if (chat === null) return { messages: [], next_cursor: null };
     if (chat && this.mode === "user" && this.connected) {
-      const port = this.requirePort();
       let offsetId: number | undefined;
       if (before) {
         const anchor = this.store.getMessageBySeq(before.seq);
         offsetId = anchor && anchor.chatId === chat.id ? anchor.id : undefined;
+        // A cursor from another chat or a forgotten message: only the local store can answer.
+        if (!offsetId) return this.localPage(limit, chat.id, input.direction, before);
       }
-      if (!before || offsetId) {
-        const c = chat;
-        const r = await this.tg(() => port.getHistory(c, { limit, offsetId }));
-        this.ingest(r);
-      }
+      return this.historyPage(chat, limit, input.direction, before, offsetId);
     } else if (!this.connected && this.store.counts().messages === 0) {
       this.requirePort();
     }
-    const rows = this.store.listMessages({ limit: limit + 1, chatId: chat?.id, direction: input.direction, before });
+    return this.localPage(limit, chat?.id, input.direction, before);
+  }
+
+  /** A page from the local store alone: there is a next page when the store has one more row. */
+  private localPage(
+    limit: number,
+    chatId: string | undefined,
+    direction: "inbound" | "outbound" | undefined,
+    before: { date: number; seq: number } | undefined,
+  ): { messages: WireMessage[]; next_cursor: string | null } {
+    const rows = this.store.listMessages({ limit: limit + 1, chatId, direction, before });
     const page = rows.slice(0, limit);
     const last = page[page.length - 1];
     return {
       messages: page.map((m) => this.wire(m)),
       next_cursor: rows.length > limit && last ? `${last.date}.${last.seq}` : null,
     };
+  }
+
+  /**
+   * A page of one chat backed by Telegram history. Telegram cannot filter by direction, so this reads
+   * the history in batches, newest first from the cursor, until the page is full, the history ends or
+   * HISTORY_BATCHES_PER_PAGE batches were read. Only messages inside the range read in this call are
+   * returned, so a gap in the local store is never skipped. While older history remains, next_cursor
+   * points at the oldest message read (even when the page came back short) and the next call goes on
+   * from there.
+   */
+  private async historyPage(
+    chat: ChatInfo,
+    limit: number,
+    direction: "inbound" | "outbound" | undefined,
+    before: { date: number; seq: number } | undefined,
+    offsetId: number | undefined,
+  ): Promise<{ messages: WireMessage[]; next_cursor: string | null }> {
+    const port = this.requirePort();
+    let floor: StoredMessage | undefined; // oldest message read so far in this call
+    let ended = false;
+    let page: StoredMessage[] = [];
+    for (let batch = 0; batch < HISTORY_BATCHES_PER_PAGE; batch++) {
+      const r = await this.tg(() => port.getHistory(chat, { limit: HISTORY_BATCH, offsetId }));
+      const got = this.ingest(r).filter((m) => m.chatId === chat.id);
+      for (const m of got) if (!floor || m.id < floor.id) floor = m;
+      if (got.length < HISTORY_BATCH) ended = true;
+      if (floor) offsetId = floor.id;
+      const rows = this.store.listMessages({ limit: limit + 1, chatId: chat.id, direction, before });
+      page = ended || !floor ? rows : rows.filter((m) => m.id >= floor!.id);
+      if (ended || page.length > limit) break;
+    }
+    const more = page.length > limit;
+    page = page.slice(0, limit);
+    const last = page[page.length - 1];
+    let next: StoredMessage | undefined;
+    if (more) next = last;
+    else if (!ended) next = floor; // the page is short but Telegram has older history: resume below it
+    return { messages: page.map((m) => this.wire(m)), next_cursor: next ? `${next.date}.${next.seq}` : null };
   }
 
   async waitForMessages(
